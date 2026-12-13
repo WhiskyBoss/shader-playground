@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>著色器遊樂場 Shader Playground｜GLSL 即時編輯</title>
+<meta name="description" content="在瀏覽器裡即時編寫 GLSL fragment shader：五種預設（電漿、光線行進球體、碎形、波紋、Voronoi）、錯誤行號提示、FPS、分享連結與 PNG 快照。WebGL1。">
+<style>
+:root{--bg:#0d0f17;--panel:#171b29;--panel2:#20263a;--ink:#eef1f8;--muted:#9aa6bf;--accent:#a78bfa;--accent2:#38bdf8;--danger:#f87171;--ok:#4ade80;--line:#2e3652;--radius:14px}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI","Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;background:radial-gradient(1100px 560px at 50% -10%,#2b2350 0,var(--bg) 55%);color:var(--ink);line-height:1.55}
+header{padding:20px 16px 6px;text-align:center}
+h1{margin:0;font-size:clamp(1.5rem,5vw,2.3rem)}
+h1 .spark{color:var(--accent)}
+.sub{margin:6px auto 0;color:var(--muted);max-width:680px;font-size:.95rem}
+main{max-width:1120px;margin:0 auto;padding:14px 12px 8px;display:grid;gap:14px}
+@media(min-width:920px){main{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);align-items:start}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:14px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.stage{padding:10px}
+.canvaswrap{position:relative;border-radius:10px;overflow:hidden;background:#000}
+canvas#gl{display:block;width:100%;aspect-ratio:4/3;background:#000;touch-action:none}
+canvas#gl:fullscreen{width:100%;height:100%;aspect-ratio:auto}
+.fps{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.55);color:var(--ok);font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem;padding:3px 9px;border-radius:999px;pointer-events:none}
+.nogl{position:absolute;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--muted);background:#141826}
+.nogl.show{display:flex}
+.status{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;padding:10px 4px 2px;color:var(--muted);font-size:.9rem}
+.status b{color:var(--ink)}
+h2{font-size:1rem;margin:0 0 10px;color:var(--accent2);letter-spacing:.06em}
+.btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+button{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:10px;padding:9px 13px;font-size:.95rem;cursor:pointer;font-family:inherit;min-height:42px}
+button:hover{border-color:var(--accent)}
+button:active{transform:translateY(1px)}
+button.active{background:var(--accent);border-color:var(--accent);color:#1c1033;font-weight:700}
+button.primary{background:var(--accent2);border-color:var(--accent2);color:#04222f;font-weight:700}
+.editor{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#0a0c13}
+.gutter{flex:0 0 3.2em;padding:10px 6px;text-align:right;color:#5b6a8c;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;line-height:1.5;overflow:hidden;user-select:none;background:#101423;border-right:1px solid var(--line)}
+.gutter .err-line{color:#fff;background:var(--danger);border-radius:4px;padding:0 3px}
+textarea#src{flex:1;min-height:340px;border:0;outline:none;resize:vertical;background:transparent;color:#e6edf7;padding:10px 12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;line-height:1.5;tab-size:2;white-space:pre}
+.errors{margin-top:10px;font-size:.88rem}
+.errors .okmsg{color:var(--ok)}
+.errors ul{margin:0;padding:0;list-style:none}
+.errors li{background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.45);color:#fecaca;border-radius:8px;padding:7px 10px;margin-bottom:6px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8rem;cursor:pointer;word-break:break-word}
+.errors li b{color:var(--danger)}
+.uniforms{color:var(--muted);font-size:.88rem;margin-top:10px}
+.uniforms code{background:#0a0c13;border:1px solid var(--line);padding:1px 7px;border-radius:999px;color:var(--accent2);margin-right:5px;display:inline-block;margin-bottom:4px}
+.hint{color:var(--muted);font-size:.85rem;margin:8px 0 0}
+.msg{min-height:1.4em;font-size:.9rem;color:var(--accent2);margin-top:8px}
+footer{max-width:1120px;margin:0 auto;padding:10px 16px 30px;color:var(--muted);font-size:.82rem;text-align:center}
+footer .disc{border-top:1px solid var(--line);padding-top:14px}
+code{font-family:ui-monospace,Menlo,Consolas,monospace}
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="spark">✦</span> 著色器遊樂場 <span lang="en">Shader Playground</span></h1>
+  <p class="sub">即時編寫 GLSL fragment shader（WebGL1）。可用 uniform：<code>u_time</code>（秒）、<code>u_resolution</code>（畫布像素）、<code>u_mouse</code>（滑鼠像素座標）。在畫布上移動滑鼠或手指試試互動效果。</p>
+</header>
+<main>
+  <section class="card stage" aria-label="著色器畫布">
+    <div class="canvaswrap">
+      <canvas id="gl" width="800" height="600">你的瀏覽器不支援 Canvas。</canvas>
+      <div class="fps" id="fps">-- FPS</div>
+      <div class="nogl" id="nogl">
+        <p>⚠️ 無法啟動 WebGL。<br>你的瀏覽器或裝置可能不支援 WebGL1，或已停用硬體加速。你仍然可以編輯與分享著色器程式碼，但畫布無法即時預覽。建議改用最新版 Chrome、Edge、Firefox 或 Safari。</p>
+      </div>
+    </div>
+    <div class="status">
+      <span>狀態：<b id="stat-play">播放中</b></span>
+      <span>預設：<b id="stat-preset">電漿 Plasma</b></span>
+      <span>時間 u_time：<b id="stat-time">0.0s</b></span>
+      <span>解析度：<b id="stat-res">—</b></span>
+    </div>
+    <div class="btnrow" style="margin-top:10px">
+      <button type="button" id="playpause">⏸ 暫停</button>
+      <button type="button" id="restart">↺ 時間歸零</button>
+      <button type="button" id="fullscreen">⛶ 全螢幕</button>
+      <button type="button" id="snapshot">📸 匯出 PNG 快照</button>
+      <button type="button" id="share">🔗 複製分享連結</button>
+    </div>
+    <p class="msg" id="msg" role="status" aria-live="polite"></p>
+  </section>
+
+  <section class="card" aria-label="程式碼編輯器">
+    <h2>預設範例</h2>
+    <div class="btnrow" id="presets"></div>
+    <h2>Fragment Shader（GLSL ES 1.00）</h2>
+    <div class="editor">
+      <div class="gutter" id="gutter" aria-hidden="true">1</div>
+      <textarea id="src" spellcheck="false" aria-label="GLSL fragment shader 程式碼"></textarea>
+    </div>
+    <div class="btnrow" style="margin-top:12px">
+      <button type="button" id="compile" class="primary">▶ 編譯並執行（Ctrl+Enter）</button>
+    </div>
+    <div class="errors" id="errors" aria-live="polite"></div>
+    <div class="uniforms" id="uniforms"></div>
+    <p class="hint">小提醒：編譯錯誤會標出行號，點錯誤訊息可跳到該行。分享連結會把整段程式碼編進網址的 <code>#</code> 後面，不會上傳到伺服器。</p>
+  </section>
+</main>
+<footer>
+  <p class="disc">免責聲明：本工具僅供學習與創作娛樂用途。著色器程式碼完全在你的裝置本機執行，不會上傳；複雜的著色器可能讓裝置發熱、耗電或造成瀏覽器變慢。部分效果含有快速閃爍的光影變化，對光敏感或有癲癇病史者請謹慎觀看，如感不適請立即停止。分享連結中包含你編寫的完整程式碼，請勿放入任何私密資訊。</p>
+</footer>
+
+<script>
+(function(){
+"use strict";
+
+/* ---------------- presets ---------------- */
+var PRESETS=[
+{id:"plasma",label:"電漿 Plasma",source:[
+"precision mediump float;",
+"uniform float u_time;",
+"uniform vec2 u_resolution;",
+"uniform vec2 u_mouse;",
+"",
+"void main() {",
+"  vec2 uv = (gl_FragCoord.xy * 2.0 - u_resolution) / min(u_resolution.x, u_resolution.y);",
+"  vec2 m = (u_mouse * 2.0 - u_resolution) / min(u_resolution.x, u_resolution.y);",
+"  float t = u_time * 0.7;",
+"  float v = 0.0;",
+"  v += sin(uv.x * 6.0 + t);",
+"  v += sin((uv.y + sin(t * 0.6)) * 6.0);",
+"  v += sin((uv.x + uv.y) * 4.0 - t * 1.3);",
+"  v += sin(length(uv - m) * 8.0 - t * 2.0);",
+"  v *= 0.25;",
+"  vec3 col = 0.5 + 0.5 * cos(6.2831 * (v + vec3(0.0, 0.33, 0.67)));",
+"  gl_FragColor = vec4(col, 1.0);",
+"}"].join("\n")},
+{id:"raymarch",label:"光線行進球體 Raymarch",source:[
+"precision mediump float;",
+"uniform float u_time;",
+"uniform vec2 u_resolution;",
+"uniform vec2 u_mouse;",
+"",
+"float map(vec3 p) {",
+"  float sphere = length(p - vec3(0.0, 0.15 + 0.12 * sin(u_time * 1.6), 0.0)) - 0.85;",
+"  float plane = p.y + 0.9;",
+"  return min(sphere, plane);",
+"}",
+"vec3 normal(vec3 p) {",
+"  vec2 e = vec2(0.001, 0.0);",
+"  return normalize(vec3(map(p + e.xyy) - map(p - e.xyy),",
+"                        map(p + e.yxy) - map(p - e.yxy),",
+"                        map(p + e.yyx) - map(p - e.yyx)));",
+"}",
+"void main() {",
+"  vec2 uv = (gl_FragCoord.xy * 2.0 - u_resolution) / min(u_resolution.x, u_resolution.y);",
+"  float ang = (u_mouse.x / max(u_resolution.x, 1.0) - 0.5) * 2.4 + u_time * 0.15;",
+"  vec3 ro = vec3(sin(ang) * 3.4, 1.1, cos(ang) * 3.4);",
+"  vec3 fwd = normalize(vec3(0.0, 0.0, 0.0) - ro);",
+"  vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), fwd));",
+"  vec3 up = cross(fwd, right);",
+"  vec3 rd = normalize(uv.x * right + uv.y * up + 1.6 * fwd);",
+"  float t = 0.0;",
+"  float hit = 0.0;",
+"  for (int i = 0; i < 64; i++) {",
+"    vec3 p = ro + rd * t;",
+"    float d = map(p);",
+"    if (d < 0.001) { hit = 1.0; break; }",
+"    t += d;",
+"    if (t > 20.0) break;",
+"  }",
+"  vec3 col = mix(vec3(0.05, 0.07, 0.14), vec3(0.16, 0.22, 0.4), uv.y * 0.5 + 0.5);",
+"  if (hit > 0.5) {",
+"    vec3 p = ro + rd * t;",
+"    vec3 n = normal(p);",
+"    vec3 lightDir = normalize(vec3(0.6, 0.9, 0.4));",
+"    float diff = max(dot(n, lightDir), 0.0);",
+"    float spec = pow(max(dot(reflect(-lightDir, n), -rd), 0.0), 42.0);",
+"    vec3 base = p.y < -0.85 ? vec3(0.25, 0.3, 0.38) : vec3(0.85, 0.35, 0.25);",
+"    col = base * (0.22 + 0.85 * diff) + spec * 0.7;",
+"    col = mix(col, vec3(0.1, 0.13, 0.22), 1.0 - exp(-0.045 * t));",
+"  }",
+"  gl_FragColor = vec4(col, 1.0);",
+"}"].join("\n")},
+{id:"fractal",label:"碎形 Fractal",source:[
+"precision mediump float;",
+"uniform float u_time;",
+"uniform vec2 u_resolution;",
+"uniform vec2 u_mouse;",
+"",
+"void main() {",
+"  vec2 uv = (gl_FragCoord.xy * 2.0 - u_resolution) / min(u_resolution.x, u_resolution.y);",
+"  float zoom = 1.35 + 0.25 * sin(u_time * 0.35);",
+"  vec2 z = uv * zoom;",
+"  vec2 m = u_mouse / max(u_resolution, vec2(1.0));",
+"  vec2 c = vec2(-0.75 + 0.25 * m.x, 0.18 + 0.25 * (m.y - 0.5))",
+"         + 0.08 * vec2(cos(u_time * 0.5), sin(u_time * 0.4));",
+"  float iter = 0.0;",
+"  for (int i = 0; i < 96; i++) {",
+"    z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;",
+"    if (dot(z, z) > 16.0) break;",
+"    iter += 1.0;",
+"  }",
+"  float v = iter / 96.0;",
+"  vec3 col = 0.5 + 0.5 * cos(6.2831 * (v * 2.2 + vec3(0.55, 0.35, 0.15)));",
+"  col *= smoothstep(0.0, 0.06, v);",
+"  gl_FragColor = vec4(col, 1.0);",
+"}"].join("\n")},
+{id:"waves",label:"波紋 Waves",source:[
+"precision mediump float;",
+"uniform float u_time;",
+"uniform vec2 u_resolution;",
+"uniform vec2 u_mouse;",
+"",
+"void main() {",
+"  vec2 uv = (gl_FragCoord.xy * 2.0 - u_resolution) / min(u_resolution.x, u_resolution.y);",
+"  vec2 m = (u_mouse * 2.0 - u_resolution) / min(u_resolution.x, u_resolution.y);",
+"  float t = u_time;",
+"  float w = 0.0;",
+"  w += sin(length(uv - vec2(-0.7, 0.4)) * 14.0 - t * 3.0);",
+"  w += sin(length(uv - vec2(0.8, -0.5)) * 12.0 - t * 2.4);",
+"  w += sin(length(uv - m) * 18.0 - t * 4.5) * 1.4;",
+"  w += sin((uv.x + uv.y) * 7.0 + t * 1.2);",
+"  w /= 4.4;",
+"  float crest = smoothstep(0.55, 0.95, w);",
+"  vec3 deep = vec3(0.02, 0.12, 0.3);",
+"  vec3 shallow = vec3(0.1, 0.55, 0.75);",
+"  vec3 col = mix(deep, shallow, w * 0.5 + 0.5) + crest * vec3(0.75, 0.9, 1.0);",
+"  gl_FragColor = vec4(col, 1.0);",
+"}"].join("\n")},
+{id:"voronoi",label:"Voronoi 細胞",source:[
+"precision mediump float;",
+"uniform float u_time;",
+"uniform vec2 u_resolution;",
+"uniform vec2 u_mouse;",
+"",
+"vec2 hash2(vec2 p) {",
+"  p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));",
+"  return fract(sin(p) * 43758.5453);",
+"}",
+"void main() {",
+"  vec2 uv = (gl_FragCoord.xy * 2.0 - u_resolution) / min(u_resolution.x, u_resolution.y);",
+"  vec2 m = u_mouse / max(u_resolution, vec2(1.0));",
+"  float scale = 3.0 + 2.0 * m.x;",
+"  vec2 p = uv * scale;",
+"  vec2 ip = floor(p);",
+"  vec2 fp = fract(p);",
+"  float f1 = 8.0;",
+"  float f2 = 8.0;",
+"  vec2 id = vec2(0.0);",
+"  for (int j = -1; j <= 1; j++)",
+"  for (int i = -1; i <= 1; i++) {",
+"    vec2 g = vec2(float(i), float(j));",
+"    vec2 o = hash2(ip + g);",
+"    o = 0.5 + 0.42 * sin(u_time * 0.9 + 6.2831 * o);",
+"    vec2 r = g + o - fp;",
+"    float d = dot(r, r);",
+"    if (d < f1) { f2 = f1; f1 = d; id = ip + g; }",
+"    else if (d < f2) { f2 = d; }",
+"  }",
+"  float edge = sqrt(f2) - sqrt(f1);",
+"  vec3 base = 0.45 + 0.4 * cos(6.2831 * (hash2(id).x + vec3(0.0, 0.33, 0.67)));",
+"  vec3 col = base * (0.55 + 0.45 * smoothstep(0.0, 0.55, sqrt(f1)));",
+"  col *= smoothstep(0.0, 0.09, edge);",
+"  col += vec3(1.0) * (1.0 - smoothstep(0.0, 0.06, sqrt(f1))) * 0.6;",
+"  gl_FragColor = vec4(col, 1.0);",
+"}"].join("\n")}
+];
+var VERT_SOURCE=[
+"attribute vec2 a_pos;",
+"void main(){ gl_Position = vec4(a_pos, 0.0, 1.0); }"
+].join("\n");
+
+var state={
+  presetId:"plasma",
+  playing:true,
+  time:0,               // accumulated u_time seconds
+  mouse:{x:0,y:0},
+  webglAvailable:false,
+  compiled:false,
+  errors:[],
+  fps:0,
+  source:PRESETS[0].source
+};
+
+/* ---------------- pure helpers (tested) ---------------- */
+function detectUniforms(source){
+  var out=[],seen={};
+  var re=/^\s*uniform\s+(float|int|bool|vec2|vec3|vec4|mat2|mat3|mat4|sampler2D)\s+([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*;/gm;
+  var m;
+  while((m=re.exec(String(source||"")))!==null){
+    if(!seen[m[2]]){seen[m[2]]=1;out.push({type:m[1],name:m[2]});}
+  }
+  return out;
+}
+function parseShaderErrors(log){
+  // WebGL/ANGLE format:  ERROR: 0:12: 'foo' : undeclared identifier
+  // Some drivers:        0:12(3): error C0000: ...
+  var errors=[];
+  String(log||"").split("\n").forEach(function(raw){
+    var line=raw.trim();
+    if(!line)return;
+    var m=line.match(/^(?:ERROR|WARNING):\s*\d+:(\d+):\s*(.*)$/i);
+    if(m){errors.push({line:parseInt(m[1],10),message:m[2].trim(),raw:line});return;}
+    m=line.match(/^\d+:(\d+)(?:\(\d+\))?:\s*(?:error|warning)\s*\w*:?\s*(.*)$/i);
+    if(m){errors.push({line:parseInt(m[1],10),message:m[2].trim(),raw:line});return;}
+    if(/error/i.test(line))errors.push({line:null,message:line,raw:line});
+  });
+  return errors;
+}
+function formatErrors(errors){
+  if(!errors||!errors.length)return "編譯成功，沒有錯誤。";
+  return errors.map(function(e){
+    return (e.line?("第 "+e.line+" 行："):"")+(e.message||e.raw||"未知錯誤");
+  }).join("\n");
+}
+function encodeHash(source){
+  var b64;
+  try{b64=btoa(unescape(encodeURIComponent(String(source))));}
+  catch(e){b64=btoa(String(source));}
+  return "#s="+b64.replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function decodeHash(hash){
+  if(!hash||typeof hash!=="string")return null;
+  var m=hash.match(/#?s=([A-Za-z0-9\-_]+)/);
+  if(!m)return null;
+  var b64=m[1].replace(/-/g,"+").replace(/_/g,"/");
+  while(b64.length%4)b64+="=";
+  try{return decodeURIComponent(escape(atob(b64)));}
+  catch(e){
+    try{return atob(b64);}catch(e2){return null;}
+  }
+}
+function computeFPS(frames,elapsedMs){
+  if(!frames||!elapsedMs||elapsedMs<=0)return 0;
+  return Math.round(frames*1000/elapsedMs);
+}
+function getPreset(id){
+  for(var i=0;i<PRESETS.length;i++)if(PRESETS[i].id===id)return PRESETS[i];
+  return null;
+}
+
+/* ---------------- WebGL ---------------- */
+var gl=null,program=null,uniformLocs={},rafId=null,lastTs=null;
+var frameCount=0,fpsWindowStart=null;
+
+function $(id){return document.getElementById(id);}
+function setMsg(t){var m=$("msg");if(m)m.textContent=t||"";}
+
+function initGL(){
+  var canvas=$("gl");
+  if(!canvas)return false;
+  try{
+    gl=canvas.getContext("webgl",{preserveDrawingBuffer:true})||
+       canvas.getContext("experimental-webgl",{preserveDrawingBuffer:true});
+  }catch(e){gl=null;}
+  state.webglAvailable=!!gl;
+  var nogl=$("nogl");
+  if(nogl)nogl.classList.toggle("show",!gl);
+  if(!gl)return false;
+  var buf=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buf);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  return true;
+}
+function compileOne(type,source){
+  var sh=gl.createShader(type);
+  gl.shaderSource(sh,source);
+  gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){
+    var log=gl.getShaderInfoLog(sh)||"未知編譯錯誤";
+    gl.deleteShader(sh);
+    return{shader:null,log:log};
+  }
+  return{shader:sh,log:""};
+}
+function compile(source){
+  state.source=String(source);
+  renderUniforms();
+  if(!gl){
+    state.compiled=false;
+    state.errors=[{line:null,message:"WebGL 不可用，無法編譯預覽（程式碼仍可編輯與分享）。",raw:""}];
+    renderErrors();
+    return{ok:false,errors:state.errors};
+  }
+  var vs=compileOne(gl.VERTEX_SHADER,VERT_SOURCE);
+  var fs=compileOne(gl.FRAGMENT_SHADER,state.source);
+  if(!fs.shader){
+    state.compiled=false;
+    state.errors=parseShaderErrors(fs.log);
+    if(!state.errors.length)state.errors=[{line:null,message:fs.log,raw:fs.log}];
+    renderErrors();updateGutter();
+    return{ok:false,errors:state.errors};
+  }
+  var prog=gl.createProgram();
+  gl.attachShader(prog,vs.shader);
+  gl.attachShader(prog,fs.shader);
+  gl.linkProgram(prog);
+  if(!gl.getProgramParameter(prog,gl.LINK_STATUS)){
+    var log=gl.getProgramInfoLog(prog)||"連結失敗";
+    state.compiled=false;
+    state.errors=parseShaderErrors(log);
+    if(!state.errors.length)state.errors=[{line:null,message:log,raw:log}];
+    renderErrors();updateGutter();
+    return{ok:false,errors:state.errors};
+  }
+  if(program)gl.deleteProgram(program);
+  program=prog;
+  gl.useProgram(program);
+  var posLoc=gl.getAttribLocation(program,"a_pos");
+  if(posLoc>=0){
+    gl.enableVertexAttribArray(posLoc);
+    gl.vertexAttribPointer(posLoc,2,gl.FLOAT,false,0,0);
+  }
+  uniformLocs={
+    u_time:gl.getUniformLocation(program,"u_time"),
+    u_resolution:gl.getUniformLocation(program,"u_resolution"),
+    u_mouse:gl.getUniformLocation(program,"u_mouse")
+  };
+  state.compiled=true;
+  state.errors=[];
+  renderErrors();updateGutter();
+  drawFrame();
+  return{ok:true,errors:[]};
+}
+function resizeCanvas(){
+  var canvas=$("gl");
+  if(!canvas)return{w:0,h:0};
+  var dpr=Math.min((window.devicePixelRatio||1),2);
+  var w=Math.round((canvas.clientWidth||800)*dpr);
+  var h=Math.round((canvas.clientHeight||600)*dpr);
+  if(w>0&&h>0&&(canvas.width!==w||canvas.height!==h)){
+    canvas.width=w;canvas.height=h;
+  }
+  if($("stat-res"))$("stat-res").textContent=canvas.width+"×"+canvas.height;
+  return{w:canvas.width,h:canvas.height};
+}
+function drawFrame(){
+  if(!gl||!program||!state.compiled)return false;
+  var canvas=$("gl");
+  resizeCanvas();
+  gl.viewport(0,0,canvas.width,canvas.height);
+  if(uniformLocs.u_time)gl.uniform1f(uniformLocs.u_time,state.time);
+  if(uniformLocs.u_resolution)gl.uniform2f(uniformLocs.u_resolution,canvas.width,canvas.height);
+  if(uniformLocs.u_mouse)gl.uniform2f(uniformLocs.u_mouse,state.mouse.x,state.mouse.y);
+  gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
+  return true;
+}
+function loop(ts){
+  rafId=requestAnimationFrame(loop);
+  if(lastTs===null){lastTs=ts;fpsWindowStart=ts;}
+  var dt=(ts-lastTs)/1000;
+  lastTs=ts;
+  if(state.playing){
+    state.time+=Math.min(dt,0.1);
+    drawFrame();
+    frameCount++;
+    if(ts-fpsWindowStart>=500){
+      state.fps=computeFPS(frameCount,ts-fpsWindowStart);
+      if($("fps"))$("fps").textContent=state.fps+" FPS";
+      frameCount=0;fpsWindowStart=ts;
+    }
+    if($("stat-time"))$("stat-time").textContent=state.time.toFixed(1)+"s";
+  }
+}
+function startLoop(){
+  if(rafId!==null||typeof requestAnimationFrame!=="function")return;
+  rafId=requestAnimationFrame(loop);
+}
+function setPlaying(playing){
+  state.playing=!!playing;
+  if($("playpause"))$("playpause").textContent=state.playing?"⏸ 暫停":"▶ 播放";
+  if($("stat-play"))$("stat-play").textContent=state.playing?"播放中":"已暫停";
+  if(!state.playing&&$("fps"))$("fps").textContent="-- FPS";
+  return state.playing;
+}
+function loadPreset(id){
+  var p=getPreset(id);
+  if(!p)return false;
+  state.presetId=id;
+  if($("src"))$("src").value=p.source;
+  if($("stat-preset"))$("stat-preset").textContent=p.label;
+  document.querySelectorAll("[data-preset]").forEach(function(b){
+    b.classList.toggle("active",b.getAttribute("data-preset")===id);
+  });
+  updateGutter();
+  compile(p.source);
+  return true;
+}
+function setSource(source,presetLabel){
+  if($("src"))$("src").value=String(source);
+  if(presetLabel&&$("stat-preset"))$("stat-preset").textContent=presetLabel;
+  updateGutter();
+  return compile(String(source));
+}
+function shareURL(){
+  var hash=encodeHash(($("src")?$("src").value:state.source));
+  var base="";
+  try{base=window.location.href.split("#")[0];}catch(e){}
+  return base+hash;
+}
+function snapshotPNG(){
+  var canvas=$("gl");
+  if(!canvas||typeof canvas.toDataURL!=="function")return null;
+  drawFrame();
+  try{return canvas.toDataURL("image/png");}catch(e){return null;}
+}
+function download(name,href){
+  try{
+    var a=document.createElement("a");
+    a.href=href;a.download=name;
+    document.body.appendChild(a);a.click();a.remove();
+    return true;
+  }catch(e){return false;}
+}
+
+/* ---------------- editor UI ---------------- */
+function updateGutter(){
+  var ta=$("src"),g=$("gutter");
+  if(!ta||!g)return;
+  var lines=ta.value.split("\n").length;
+  var errLines={};
+  state.errors.forEach(function(e){if(e.line)errLines[e.line]=1;});
+  var html="";
+  for(var i=1;i<=lines;i++){
+    html+=(errLines[i]?'<span class="err-line">'+i+"</span>":String(i))+"<br>";
+  }
+  g.innerHTML=html;
+  g.scrollTop=ta.scrollTop;
+}
+function renderErrors(){
+  var box=$("errors");
+  if(!box)return;
+  if(!state.errors.length){
+    box.innerHTML='<span class="okmsg">✓ '+formatErrors([])+"</span>";
+    return;
+  }
+  var ul=document.createElement("ul");
+  state.errors.forEach(function(e){
+    var li=document.createElement("li");
+    li.innerHTML=(e.line?("<b>第 "+e.line+" 行</b>："):"<b>錯誤</b>：")+
+      String(e.message||"").replace(/&/g,"&amp;").replace(/</g,"&lt;");
+    if(e.line)li.addEventListener("click",function(){gotoLine(e.line);});
+    ul.appendChild(li);
+  });
+  box.innerHTML="";
+  box.appendChild(ul);
+}
+function gotoLine(line){
+  var ta=$("src");
+  if(!ta)return false;
+  var lines=ta.value.split("\n");
+  var pos=0;
+  for(var i=0;i<Math.min(line-1,lines.length);i++)pos+=lines[i].length+1;
+  try{
+    ta.focus();
+    ta.setSelectionRange(pos,pos+(lines[line-1]||"").length);
+    ta.scrollTop=Math.max(0,(line-4)*19.2);
+  }catch(e){}
+  updateGutter();
+  return true;
+}
+function renderUniforms(){
+  var box=$("uniforms");
+  if(!box)return;
+  var list=detectUniforms($("src")?$("src").value:state.source);
+  box.innerHTML="偵測到的 uniform："+(list.length?
+    list.map(function(u){return "<code>"+u.type+" "+u.name+"</code>";}).join(""):
+    "（無）");
+}
+function buildPresetButtons(){
+  var row=$("presets");
+  if(!row)return;
+  PRESETS.forEach(function(p){
+    var b=document.createElement("button");
+    b.type="button";b.textContent=p.label;
+    b.setAttribute("data-preset",p.id);
+    if(p.id===state.presetId)b.classList.add("active");
+    b.addEventListener("click",function(){loadPreset(p.id);setMsg("");});
+    row.appendChild(b);
+  });
+}
+function init(){
+  buildPresetButtons();
+  initGL();
+  var fromHash=null;
+  try{fromHash=decodeHash(window.location.hash);}catch(e){}
+  if(fromHash){
+    state.presetId="custom";
+    if($("stat-preset"))$("stat-preset").textContent="分享連結的自訂著色器";
+    document.querySelectorAll("[data-preset]").forEach(function(b){b.classList.remove("active");});
+    setSource(fromHash);
+  }else{
+    loadPreset(state.presetId);
+  }
+  setPlaying(true);
+  startLoop();
+
+  var ta=$("src");
+  if(ta){
+    ta.addEventListener("input",function(){updateGutter();renderUniforms();});
+    ta.addEventListener("scroll",function(){
+      var g=$("gutter");if(g)g.scrollTop=ta.scrollTop;
+    });
+    ta.addEventListener("keydown",function(e){
+      if((e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();compile(ta.value);}
+      if(e.key==="Tab"){
+        e.preventDefault();
+        var s=ta.selectionStart;
+        ta.value=ta.value.slice(0,s)+"  "+ta.value.slice(ta.selectionEnd);
+        ta.selectionStart=ta.selectionEnd=s+2;
+        updateGutter();
+      }
+    });
+  }
+  if($("compile"))$("compile").addEventListener("click",function(){
+    var r=compile(ta?ta.value:state.source);
+    setMsg(r.ok?"編譯成功，正在執行。":"編譯失敗，請看下方錯誤訊息。");
+  });
+  if($("playpause"))$("playpause").addEventListener("click",function(){setPlaying(!state.playing);});
+  if($("restart"))$("restart").addEventListener("click",function(){
+    state.time=0;drawFrame();
+    if($("stat-time"))$("stat-time").textContent="0.0s";
+  });
+  if($("fullscreen"))$("fullscreen").addEventListener("click",function(){
+    var canvas=$("gl");
+    try{
+      if(document.fullscreenElement)document.exitFullscreen();
+      else if(canvas&&canvas.requestFullscreen)canvas.requestFullscreen();
+      else setMsg("此瀏覽器不支援全螢幕。");
+    }catch(e){setMsg("無法進入全螢幕。");}
+  });
+  if($("snapshot"))$("snapshot").addEventListener("click",function(){
+    var url=snapshotPNG();
+    if(url){download("shader-snapshot.png",url);setMsg("PNG 快照已匯出。");}
+    else setMsg("快照失敗：WebGL 不可用或瀏覽器不支援。");
+  });
+  if($("share"))$("share").addEventListener("click",function(){
+    var url=shareURL();
+    try{window.location.hash=encodeHash(ta?ta.value:state.source);}catch(e){}
+    var done=function(){setMsg("分享連結已複製到剪貼簿。");};
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(url).then(done,function(){
+        setMsg("分享連結已寫入網址列，請手動複製。");
+      });
+    }else setMsg("分享連結已寫入網址列，請手動複製。");
+  });
+  var canvas=$("gl");
+  if(canvas&&canvas.addEventListener){
+    var onMove=function(e){
+      var rect=canvas.getBoundingClientRect?canvas.getBoundingClientRect():
+        {left:0,top:0,width:canvas.width,height:canvas.height};
+      var cx=(e.touches&&e.touches[0])?e.touches[0].clientX:e.clientX;
+      var cy=(e.touches&&e.touches[0])?e.touches[0].clientY:e.clientY;
+      state.mouse.x=(cx-rect.left)*(canvas.width/(rect.width||canvas.width));
+      state.mouse.y=canvas.height-(cy-rect.top)*(canvas.height/(rect.height||canvas.height));
+      if(!state.playing)drawFrame();
+    };
+    canvas.addEventListener("pointermove",onMove);
+    canvas.addEventListener("pointerdown",onMove);
+    canvas.addEventListener("touchmove",onMove,{passive:true});
+  }
+  if(window.addEventListener)window.addEventListener("resize",function(){drawFrame();});
+  updateGutter();renderUniforms();
+}
+
+window.__app={
+  state:state,PRESETS:PRESETS,VERT_SOURCE:VERT_SOURCE,
+  getPreset:getPreset,detectUniforms:detectUniforms,
+  parseShaderErrors:parseShaderErrors,formatErrors:formatErrors,
+  encodeHash:encodeHash,decodeHash:decodeHash,computeFPS:computeFPS,
+  compile:compile,loadPreset:loadPreset,setSource:setSource,
+  setPlaying:setPlaying,shareURL:shareURL,snapshotPNG:snapshotPNG,
+  drawFrame:drawFrame,gotoLine:gotoLine,updateGutter:updateGutter
+};
+init();
+})();
+</script>
+</body>
+</html>
